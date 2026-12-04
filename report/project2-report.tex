@@ -1,0 +1,441 @@
+% ============================================================
+%  深圳大学实验报告 — 小项目二：分类器决策区域可视化
+%  Compile with XeLaTeX (Overleaf: Menu -> Compiler -> XeLaTeX)
+%  Figures live in ./figs (copies of ../outputs produced by main.py)
+% ============================================================
+\documentclass[a4paper,12pt]{article}
+
+\usepackage{fontspec}
+\usepackage{xeCJK}
+\setCJKmainfont{Noto Serif CJK SC}
+
+\usepackage{geometry}
+\geometry{left=1in, right=1in, top=1in, bottom=1in}
+
+\usepackage{longtable}
+\usepackage{graphicx}
+\usepackage{fancyhdr}
+\usepackage{tikz}
+\usetikzlibrary{calc}
+\usepackage{verbatim}
+\usepackage{float}
+
+\fancyhf{}
+\fancyhead[C]{}
+\fancyhead[R]{}
+
+\begin{document}
+
+% ============================================================
+% 封面页
+% ============================================================
+\begin{titlepage}
+    \centering
+    \vspace*{2cm}
+    \Huge{\textbf{深 \ 圳 \ 大 \ 学 \ 实 验 \ 报 告}}\\[1.5cm]
+    
+    {\Large\textbf{课程名称}\quad\underline{\makebox[8cm][c]{Python程序设计}}}\\[0.5cm]
+{\Large
+\noindent\makebox[3.2cm][l]{\textbf{项目名称}}
+\underline{\makebox[8cm][c]{分类器决策区域可视化}}}\\[0.5cm]
+{\Large
+\noindent\makebox[3.2cm][l]{\textbf{学 \quad \quad 院}}
+\underline{\makebox[8cm][c]{人工智能学院}}}\\[0.5cm]
+{\Large
+\noindent\makebox[3.2cm][l]{\textbf{专 \quad \quad 业}}
+\underline{\makebox[8cm][c]{人工智能 IEEE 荣誉班}}}\\[0.5cm]
+{\Large
+\noindent\makebox[3.2cm][l]{\textbf{指导教师}}
+\underline{\makebox[8cm][c]{舒婷}}}\\[0.5cm]
+{\Large
+\noindent\makebox[3.2cm][l]{\textbf{报 \quad 告 \quad 人}}
+\underline{\makebox[3cm][c]{贺康博}}
+\hspace{0.5cm}
+\textbf{学号}
+\underline{\makebox[3cm][c]{2025681113}}}\\[0.5cm]
+{\Large
+\noindent\makebox[3.2cm][l]{\textbf{实验时间}}
+\underline{\makebox[8cm][c]{2026.12.01}}}\\[0.5cm]
+{\Large
+\noindent\makebox[3.2cm][l]{\textbf{提交时间}}
+\underline{\makebox[8cm][c]{2026.12.03}}}\\[1.5cm]
+
+    \vfill
+    \Large{\textbf{教务处制}}
+\end{titlepage}
+
+\newpage
+\pagenumbering{arabic}
+\setcounter{page}{1}
+
+% ============================================================
+% 正文
+% ============================================================
+
+\section{Objectives}
+
+The goal of this project is to turn a fitted classifier into a figure a reader can
+interpret: which species wins at each petal measurement, how confident the model
+is, and what a three-feature linear model looks like in space. Four plotting
+functions are completed in \texttt{tasks.py}; data loading and model fitting stay
+in the supplied \texttt{main.py}. The specific aims are:
+
+\begin{enumerate}
+    \item compare two classifiers (logistic regression and a random forest) on the
+    same petal grid, the same train/validation split and the same axes;
+    \item show one probability map per species, all on one fixed 0--1 colour scale;
+    \item draw the 3-feature binary decision boundary as the plane
+    $\mathrm{P}(\text{virginica})=0.5$;
+    \item colour a 3D probe grid by that probability;
+    \item add one explained extension, here a replay of saved learning states.
+\end{enumerate}
+
+\subsection*{Data and evaluation setup}
+
+The Iris data come with scikit-learn, so nothing has to be downloaded. Two
+features are used for the 2D comparison: petal length $x_3$ (column~0) and petal
+width $x_4$ (column~1), both in centimetres. A stratified split with
+\texttt{random\_state}=42 gives 105 training rows and 45 validation rows; a
+\texttt{StandardScaler} is fitted on the training rows only and then reused for
+the validation rows and for every probe coordinate. The 3D tasks use the other
+feature order --- sepal width $x_2$, petal length $x_3$, petal width
+$x_4$ --- with all 100 non-setosa flowers (50 versicolor, 50 virginica) in raw
+centimetres. Probes are synthetic model inputs, not measurements: they simply
+say where we asked the model to answer.
+
+\section{Overview}
+
+The pipeline is the one from the lecture: measurements $\rightarrow$ fitted
+model $\rightarrow$ probe coordinates $\rightarrow$ predictions $\rightarrow$
+figure. The supplied \texttt{main.py} builds a $160\times120$ mesh over
+$x_3\in[0.6,7.3]$~cm and $x_4\in[-0.1,2.8]$~cm, asks both classifiers for class
+probabilities at every node, and hands the results to the four functions below.
+Each function therefore only draws; nothing is refitted inside a plotting call.
+
+\begin{enumerate}
+    \item[Step 1] \texttt{plot\_regions}: fill the grid with the winning species and
+    overlay the measured flowers.
+    \item[Step 2] \texttt{plot\_probabilities}: three panels, one per species, sharing
+    the 0--1 range.
+    \item[Step 3] \texttt{plot\_boundary\_3d}: scatter 100 flowers in $(x_2,x_3,x_4)$ and
+    add the tie plane of the binary model.
+    \item[Step 4] \texttt{plot\_probability\_3d}: colour 1815 3D probes by
+    $\mathrm{P}(\text{virginica})$.
+    \item[Step 5] \texttt{extension.py}: replay saved states at epochs 0, 15 and 300 and
+    plot the accuracy history.
+\end{enumerate}
+
+Colours are fixed across all figures so panels can be compared: blue for
+setosa, orange for versicolor, green for virginica; every probability map uses the
+\texttt{viridis} colour map with an identical 0--1 scale.
+
+\section{Implementations}
+
+\paragraph{Part 1 --- predicted regions (\texttt{plot\_regions}).}
+The class ids are filled with \texttt{contourf} using level edges halfway between
+the ids, $[-0.5,0.5,1.5,2.5]$, and a three-colour map, so each tile carries the
+species that wins there. Isolines at 0.5 and 1.5 are drawn on top: they are
+exactly the places where the winning class changes, which makes the linear
+boundary of logistic regression and the staircase boundary of the forest easy to
+see. Measured flowers are scattered over the same axes, with the legend naming
+three species. Axes are labelled with units and locked to the supplied limits
+($x_3$: 0.6--7.3~cm, $x_4$: $-0.1$--2.8~cm), so both classifiers are shown at
+the same scale.
+
+\paragraph{Part 2 --- class probabilities (\texttt{plot\_probabilities}).}
+\texttt{probabilities[..., k]} belongs to \texttt{class\_names[k]}, so the layer
+order follows \texttt{model.classes\_} and not the legend order. Each panel uses
+eleven levels between 0 and 1, and \texttt{set\_clim(0,1)} plus \texttt{vmin/vmax}
+keeps the scale identical in all three panels; without that, an automatically
+scaled colourbar would make a 0.4 probability look as strong as a 0.9 one.
+
+\paragraph{Part 3 --- the 0.5 plane (\texttt{plot\_boundary\_3d}).}
+For a two-class logistic model the score is linear,
+$s=w_2x_2+w_3x_3+w_4x_4+b$, and a tie means $s=0$. The saved coefficients are
+\texttt{model.coef\_[0]} and \texttt{model.intercept\_[0]} in raw centimetres,
+and the plane is obtained by sweeping $x_2$ and $x_4$ and solving for $x_3$:
+
+\begin{verbatim}
+w2, w3, w4 = model.coef_[0]
+b = model.intercept_[0]
+x2_grid, x4_grid = np.meshgrid(x2_axis, x4_axis)
+x3_grid = -(w2 * x2_grid + w4 * x4_grid + b) / w3
+ax.plot_surface(x2_grid, x3_grid, x4_grid, color="#888888", alpha=0.30)
+\end{verbatim}
+
+Solving for $x_3$ instead of $x_4$ keeps the whole surface inside the plotted
+cube. The surface is drawn semi-transparent with a wireframe so flowers on both
+sides stay visible, and the axis limits are taken from the data ($x_2$:
+2.0--4.0, $x_3$: 3.0--7.0, $x_4$: 1.0--2.5~cm).
+
+\paragraph{Part 4 --- 3D probabilities (\texttt{plot\_probability\_3d}).}
+An $11\times15\times11$ grid ($x_2$ 15 values, $x_3$ 11, $x_4$ 11) gives 1815
+probes. The probability column is read from the class order, because the binary
+model stores \texttt{classes\_=[1,2]} and virginica is therefore the \emph{second}
+column here, while the three-species maps used the third:
+
+\begin{verbatim}
+class_index = list(model.classes_).index(2)
+p_virginica = model.predict_proba(probes)[:, class_index]
+norm = Normalize(vmin=0.0, vmax=1.0)          # fixed scale
+ax.scatter(*probes.T, c=p_virginica, cmap="viridis", norm=norm, s=6)
+\end{verbatim}
+
+Measured flowers are drawn as open circles on top, so the probe field and the
+observations can be compared in one view.
+
+\paragraph{Part 5 --- Task 4 extension.}
+Two extensions were added in \texttt{extension.py}, both without retraining.
+(a)~\emph{overlay}: the 0.5 plane of Part 3 and the probability probes of Part 4
+in one 3D view, which answers ``at which locations is the model undecided?''
+(b)~\emph{replay}: the saved ($W,b$) pairs of \texttt{data/learning\_states.npz}
+are replayed at epochs 0, 15 and 300 on one fixed petal grid through the supplied
+hook \texttt{draw\_frame}, and the accuracy history in
+\texttt{learning\_history.csv} is plotted next to it. Because the saved states
+take \emph{standardised} petals while the flowers are plotted in centimetres, the
+pair is rewritten into raw units before drawing,
+$(W/\sigma)\,x + (b-(W/\sigma)\mu)$, which is an exact rewriting of the same
+decision function.
+
+\section{Results}
+
+Figure~\ref{fig:terminal} shows the run that produced every figure: six core
+figures are saved, no plotting call is unfinished (\texttt{Unfinished plotting
+calls: 0}), and the extension reports the replayed accuracies.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.62\linewidth]{figs/terminal_run.png}
+\caption{Terminal output of \texttt{python main.py -{}-completed} and
+\texttt{python extension.py}. The two validation accuracies printed at the top
+and the six \texttt{SAVED} lines are the evidence used throughout this report.}
+\label{fig:terminal}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Validation results on the same 45 held-out flowers ($x_3$, $x_4$).
+Accuracy is correct rows divided by 45.}
+\label{tab:acc}
+\begin{tabular}{lcccc}
+\hline
+Classifier & Train rows & Validation rows & Correct & Accuracy \\
+\hline
+Logistic regression & 105 & 45 & 41 & 91.1\% \\
+Random forest (100 trees) & 105 & 45 & 43 & 95.6\% \\
+\hline
+\end{tabular}
+\end{table}
+
+Figures~\ref{fig:regions} to~\ref{fig:prob3d} are the six required figures.
+Both region maps share the axes, units and flower colours of
+Table~\ref{tab:acc}'s evaluation.
+
+\begin{figure}[H]
+\centering
+\begin{minipage}{0.49\linewidth}
+\includegraphics[width=\linewidth]{figs/logistic_regions.png}
+\end{minipage}\hfill
+\begin{minipage}{0.49\linewidth}
+\includegraphics[width=\linewidth]{figs/forest_regions.png}
+\end{minipage}
+\caption{Winning species behind the measured flowers. Left: logistic regression,
+a single straight boundary. Right: random forest, an axis-aligned staircase with
+several small steps near $x_3\approx5$~cm and $x_4\approx1.7$~cm. Blue = setosa,
+orange = versicolor, green = virginica; axes in centimetres.}
+\label{fig:regions}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.96\linewidth]{figs/logistic_probabilities.png}
+\caption{Logistic regression: one probability panel per species, identical
+0--1 scale and colourbar in each panel. At the probe $x_3=5.0$, $x_4=1.2$~cm the
+three layers read 0.013 (setosa), 0.847 (versicolor) and 0.140 (virginica).}
+\label{fig:logprob}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.96\linewidth]{figs/forest_probabilities.png}
+\caption{Random forest probabilities on the same grid and scale. The bands are
+rectangular and jump in large steps, because each tree splits on one feature at
+a time; around $x_3=5$~cm, $x_4=1.2$~cm the forest gives 0.00 / 0.38 / 0.62, i.e.\
+it is far less confident than logistic regression at the same probe.}
+\label{fig:forestprob}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\begin{minipage}{0.49\linewidth}
+\includegraphics[width=\linewidth]{figs/boundary_3d.png}
+\end{minipage}\hfill
+\begin{minipage}{0.49\linewidth}
+\includegraphics[width=\linewidth]{figs/probability_3d.png}
+\end{minipage}
+\caption{Left: 100 measured flowers in $(x_2,x_3,x_4)$ and the plane
+$\mathrm{P}(\text{virginica})=0.5$ (grey surface, axes in centimetres). Right:
+1815 probes coloured by the same probability on a fixed 0--1 scale, with the
+measured flowers as open circles.}
+\label{fig:prob3d}
+\end{figure}
+
+Figure~\ref{fig:ext} shows both extension outputs: the probability probes around
+the tie plane and the accuracy history behind the replay, and
+Figure~\ref{fig:replay} the replayed learning states themselves.
+
+\begin{figure}[H]
+\centering
+\begin{minipage}{0.46\linewidth}
+\includegraphics[width=\linewidth]{figs/overlay_3d.png}
+\end{minipage}\hfill
+\begin{minipage}{0.52\linewidth}
+\includegraphics[width=\linewidth]{figs/learning_curves.png}
+\end{minipage}
+\caption{Task 4 extension (a) and its evidence. Left: probability probes and the
+0.5 plane in one view, so the colour next to the surface shows how fast confidence
+changes with distance from it. Right: accuracy at every saved state, with the
+three replayed epochs marked.}
+\label{fig:ext}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.96\linewidth]{figs/learning_replay.png}
+\caption{Task 4 extension (b): the same petal grid at epochs 0, 15 and 300 of the
+saved three-class model. The flowers never move; only the boundary does, which is
+what one pass through the training data actually changes.}
+\label{fig:replay}
+\end{figure}
+
+\section{Discussion}
+
+\paragraph{Comparing the two classifiers.}
+Logistic regression can only produce one straight line, and its 91.1\% is the
+price of that restriction. The forest reaches 95.6\% because its rectangular
+steps can cut out a small versicolor pocket around $x_3\approx5$--$5.5$~cm and
+$x_4\approx1.7$~cm. The figures make the difference visible rather than merely
+numeric: the linear boundary crosses the flower cloud, whereas the staircase
+hugs it with several short steps. Petal width alone separates setosa completely;
+almost all remaining decisions are made on $x_3$, with $x_4$ only shifting the
+threshold slightly.
+
+\paragraph{One concrete error.}
+Both models misclassify the same two validation flowers: a versicolor at
+$x_3=5.0$, $x_4=1.7$~cm predicted as virginica, and a virginica at
+$x_3=4.5$, $x_4=1.7$~cm predicted as versicolor. Logistic regression additionally
+gets two virginica flowers wrong ($x_3=5.1$, $x_4=1.5$ and $x_3=5.6$, $x_4=1.4$).
+The pair at $x_4=1.7$~cm is the interesting case: the species order along $x_3$
+is not monotonic there (4.5~cm is virginica, 5.0~cm is versicolor), so no single
+monotone rule can fix both rows, and even the forest, which can bend the
+boundary, puts its step between the two points and fails both. Four versus two
+errors therefore separates the models much less than the shapes of their
+boundaries suggest: in the overlap zone around $x_4\in[1.4,1.8]$~cm both are
+guessing from too few, too similar measurements.
+
+\paragraph{Reading the 3D views.}
+The plane is the set of ties $s=0$. Solving it for $x_4$ gives
+$x_4=(15.98+0.607x_2-2.795x_3)/2.437$, so moving one centimetre along petal length
+lowers the tie petal width by about 1.15~cm, while one centimetre of sepal width
+raises it by only 0.25~cm: the surface is steep in $x_3$ and nearly flat in $x_2$.
+At $x_2=3.00$ and $x_3=5.00$~cm the tie sits at $x_4=1.570$~cm, which is the same
+value the lecture derives, and it matches the probe where the two probability
+layers cross 0.5. The 3D probability field says the same thing with colour: pale
+probes sit on the virginica side, dark probes on the versicolor side, and the
+transition band is widest where the flowers overlap. The overlay figure makes the
+two views agree by construction, and the replay shows the same boundary moving
+while the flowers stay fixed, i.e.\ what fitting actually changes.
+
+\paragraph{What went wrong during development.}
+Two failures were worth recording. First, the replayed panels initially showed
+regions squeezed into the left edge of the axes: the axes were set in centimetres
+(0.6--7.3) while the probe grid was still standardised ($-1.8$ to 2.0), so only a
+narrow slice of the map fell inside the view. Rewriting the saved state into raw
+units removed the mismatch, and all three epochs then reproduced the lecture
+values (26.7\% / 70.5\% / 97.1\% training, 26.7\% / 68.9\% / 91.1\% validation;
+before the fix the map covered roughly the left 25\% of the axes and no epoch
+could be compared). Second, the first version of the tie surface solved for
+$x_4$ over the full $x_2,x_3$ box; the solved values ran from $-1.0$ to $4.1$~cm,
+which stretched the vertical axis far past the measured range (1.0--2.5~cm) and
+flattened the flowers into a thin band. Solving for $x_3$ instead keeps the
+surface inside the cube and the vertical axis now spans 1.0--2.5~cm, i.e.\ the
+data range, so the flowers are readable again. Neither problem was a modelling bug:
+they were mismatches between the units of the plotted coordinates and the units of
+the axes.
+
+\paragraph{Limitations and improvements.}
+The class colours are qualitative: they show which species wins, not how far the
+probe is from a boundary, so a reader who needs margins must use the probability
+panels. The 2D comparison discards sepal measurements, and both models are
+evaluated on only 45 flowers, so a single row is worth 2.2 percentage points; the
+3D model, in contrast, is fitted on all 100 binary flowers and never validated,
+so its 97.0\% training accuracy is optimistic. The forest map is also a
+$160\times120$ quantisation of a rule set that can split arbitrarily finely, so
+the drawn steps are approximate. Natural next steps are a validation split for
+the 3D model, per-class calibrated probabilities, and a 2D margin map
+($\min_k p_k$) to show uncertainty rather than only the winning colour.
+
+\paragraph{Contribution.}
+I implemented the four required plotting functions in \texttt{tasks.py}
+(regions, probability panels, 3D boundary, 3D probability field), the
+\texttt{draw\_frame} hook, and both extensions in \texttt{extension.py}.
+\texttt{main.py}, \texttt{helpers} in the starter, the Iris data, the saved
+states and the accuracy history were supplied with the project. Report text,
+figures and debugging notes above are my own.
+
+\newpage
+
+% ============================================================
+% 批阅与成绩评定页
+% ============================================================
+
+\begin{tikzpicture}[remember picture, overlay]
+  \draw[thick] 
+    ($(current page.north west)+(2cm,-3cm)$) 
+    rectangle 
+    ($(current page.south east)+(-2cm,3.5cm)$);
+\end{tikzpicture}
+
+\vspace{1cm}
+
+\noindent \textbf{指导教师批阅意见：}
+\vspace{6cm}
+\hfill
+
+\vspace{1cm}
+
+\noindent \textbf{成绩评定：}
+\vspace{2cm}
+\hfill
+
+\vspace{1cm}
+
+\noindent
+\hfill
+\textbf{指导教师签字：}\quad\quad\quad\quad\quad\\[0.5cm]
+
+\hfill
+\textbf{年}\quad\quad
+\textbf{月}\quad\quad
+\textbf{日}\quad
+
+\vspace{1cm}
+
+\noindent \textbf{备注：}
+
+\begin{tikzpicture}[remember picture, overlay]
+  \node[
+    anchor=north west,
+    inner sep=0pt,
+    text width=\dimexpr\paperwidth-4cm\relax
+  ] at ($(current page.south west)+(2cm,3.1cm)$) {
+    \begin{minipage}{\dimexpr\paperwidth-4cm\relax}
+      \small
+      \noindent
+      \textbf{注：}\;1、报告内的项目或内容设置，可根据实际情况加以调整和补充。\\[0.2cm]
+      \phantom{\textbf{注：}\;}2、教师批改学生实验报告时间应在学生提交实验报告时间后 10 日内。
+    \end{minipage}
+  };
+\end{tikzpicture}
+
+\end{document}

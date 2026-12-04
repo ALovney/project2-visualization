@@ -1,0 +1,6 @@
+saved overlay_3d.png  (3-feature model training accuracy 97.0%)
+tie at x2=3.00, x3=5.00 cm  ->  x4=1.570 cm
+epoch   0  train  26.7%  validation  26.7%
+epoch  15  train  70.5%  validation  68.9%
+epoch 300  train  97.1%  validation  91.1%
+saved learning_replay.png and learning_curves.png
