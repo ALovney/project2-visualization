@@ -1,9 +1,0 @@
-logistic validation accuracy 0.9111111111111111
-forest validation accuracy 0.9555555555555556
-SAVED logistic_regions
-SAVED logistic_probabilities
-SAVED forest_regions
-SAVED forest_probabilities
-SAVED boundary_3d
-SAVED probability_3d
-Unfinished plotting calls: 0
